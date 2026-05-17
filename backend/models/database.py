@@ -1,0 +1,119 @@
+"""Supabase database client and helper functions."""
+
+from supabase import create_client
+from config import Config
+
+# Initialize Supabase client
+supabase = create_client(Config.SUPABASE_URL, Config.SUPABASE_KEY)
+
+
+def upsert_user(github_id, username, avatar_url, access_token):
+    """Create or update a user after GitHub OAuth login."""
+    data = {
+        "github_id": github_id,
+        "username": username,
+        "avatar_url": avatar_url,
+        "access_token": access_token,
+    }
+    result = (
+        supabase.table("users")
+        .upsert(data, on_conflict="github_id")
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
+def get_user_by_github_id(github_id):
+    """Fetch a user by their GitHub ID."""
+    result = (
+        supabase.table("users")
+        .select("*")
+        .eq("github_id", github_id)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
+def create_scan(user_id, repo_owner, repo_name, repo_url):
+    """Create a new scan record with 'pending' status."""
+    data = {
+        "user_id": user_id,
+        "repo_owner": repo_owner,
+        "repo_name": repo_name,
+        "repo_url": repo_url,
+        "status": "pending",
+    }
+    result = supabase.table("scans").insert(data).execute()
+    return result.data[0] if result.data else None
+
+
+def update_scan_status(scan_id, status):
+    """Update the status of a scan."""
+    result = (
+        supabase.table("scans")
+        .update({"status": status})
+        .eq("id", scan_id)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
+def update_scan_results(scan_id, results):
+    """Store the final scan results."""
+    data = {
+        "status": "complete",
+        "overall_score": results.get("overall_score", 0),
+        "letter_grade": results.get("letter_grade", "F"),
+        "security_score": results.get("security_score", 0),
+        "dead_code_score": results.get("dead_code_score", 0),
+        "architecture_score": results.get("architecture_score", 0),
+        "tech_debt_score": results.get("tech_debt_score", 0),
+        "ai_summary": results.get("ai_summary", ""),
+        "ai_verdict": results.get("ai_verdict", ""),
+        "findings": results.get("findings", {}),
+    }
+    result = (
+        supabase.table("scans")
+        .update(data)
+        .eq("id", scan_id)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
+def get_scan_by_id(scan_id):
+    """Fetch a scan by its ID."""
+    result = (
+        supabase.table("scans")
+        .select("*")
+        .eq("id", scan_id)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
+def get_report(repo_owner, repo_name):
+    """Fetch the latest completed scan for a repo (public report)."""
+    result = (
+        supabase.table("scans")
+        .select("*, users(username, avatar_url)")
+        .eq("repo_owner", repo_owner)
+        .eq("repo_name", repo_name)
+        .eq("status", "complete")
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
+def get_user_scans(user_id):
+    """Fetch all scans for a user."""
+    result = (
+        supabase.table("scans")
+        .select("*")
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .execute()
+    )
+    return result.data
